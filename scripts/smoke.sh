@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test image-chips in a real Pi, in a Rex side pane you can watch.
+# Smoke test the extensions in a real Pi, in a Rex side pane you can watch.
 #
 #   npm run smoke              # all editor scenarios, no model calls
 #   npm run smoke -- --agent   # also send one short prompt to the model
@@ -16,7 +16,9 @@ for tool in rex pi python3; do
 done
 
 WORK=$(mktemp -d)
-B=$(cd "$WORK" && rex run --split=right --focus=false --interactive -- pi -ne -e "$ROOT" | tail -1)
+# notify reads this config, so a smoke run never pops banners or plays sounds.
+echo '{ "enabled": false }' >"$WORK/pi-notify.json"
+B=$(cd "$WORK" && rex run --split=right --focus=false --interactive -- env PI_NOTIFY_CONFIG="$WORK/pi-notify.json" pi -ne -e "$ROOT" | tail -1)
 [[ "$B" == block:* ]] || { echo "smoke: could not open a Rex pane: $B" >&2; exit 2; }
 trap 'rex block close "$B" >/dev/null 2>&1; rm -rf "$WORK"' EXIT
 
@@ -53,6 +55,7 @@ for _ in $(seq 60); do
 	sleep 0.5
 done
 screen | grep -q "image-chips" || { echo "smoke: Pi did not start with image-chips"; screen | tail -20; exit 1; }
+contains "notify loads" "$(flat)" "image-chips, notify"
 sleep 1
 
 # Editing
@@ -111,6 +114,9 @@ contains "the yanked chip keeps its own path" "$(flat)" "YANK $T/rex-clipboard-G
 # Commands
 send '/name smoke '; paste "$T/rex-clipboard-ONE.png"; enter
 contains "/name gets the real path" "$(screen)" "smoke $T/rex-clipboard-ONE.png"
+# The first enter takes the autocomplete pick, the second runs the command.
+send '/notify status'; enter 0.3; enter 1
+contains "/notify reads its config" "$(flat)" "notify: off · $(basename "$WORK") · config"
 
 if ((AGENT)); then
 	send 'Reply with only the exact file path from this message, no other words: '; paste "$T/rex-clipboard-AGENT.png"

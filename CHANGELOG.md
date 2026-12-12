@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 - 2026-12-12
+
+- notify: new extension. macOS banner and sound when a run finishes or fails, or Pi waits on a dialog or question tool. Silent while you look at that Pi's Rex pane, for aborted runs, and outside interactive sessions. `/notify` shows status, mutes, and sends test banners. Optional config at `~/.pi/agent/pi-notify.json` for sounds and quiet hours.
+- `npm run smoke` checks that notify loads and reads its config, with banners off.
+
 ## 0.3.2 - 2026-12-12
 
 - image-chips: chips are numbered 1, 2, 3 in the order they appear in the draft, the same as the transcript. Before, deleted chips and history browsing pushed the numbers up, e.g. `[img 6]` for the first screenshot.
