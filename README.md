@@ -8,7 +8,7 @@ Install:
 pi install git:github.com/alok-19/pi-extensions
 ```
 
-After a change here, bump `version` in `package.json`, add a `CHANGELOG.md` entry, push, then `pi update git:github.com/alok-19/pi-extensions` and `/reload`. Pi only shows a package's changelog when `version` goes up.
+After a change here, run the checks under Develop, bump `version` in `package.json`, add a `CHANGELOG.md` entry, push, then `pi update git:github.com/alok-19/pi-extensions` and `/reload`. Pi only shows a package's changelog when `version` goes up.
 
 ## Extensions
 
@@ -27,10 +27,13 @@ Two places still show the full temp path, because Pi draws them and gives extens
 ```sh
 npm install
 npm run check   # tsc against Pi's published types
-npm test        # drives Pi's real editor
+npm test        # drives Pi's real editor in Node
+npm run smoke   # drives a real Pi in a Rex side pane, about a minute
 ```
 
-Try a change in Pi without pushing: `pi -ne -e ./extensions/image-chips/index.ts`.
+Run all three before pushing. `npm run smoke` loads this working copy (`pi -ne -e .`), pastes fake screenshot paths, and checks what the editor shows and what `!echo` commands receive. It makes no model calls; add `-- --agent` to also send one short prompt and check the agent gets the real path. It needs Rex and Pi, so CI runs only `check` and `test`.
+
+Try a change in Pi by hand without pushing: `pi -ne -e .`
 
 ## Add one
 

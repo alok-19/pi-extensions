@@ -14,7 +14,8 @@
   },
   "scripts": {
     "check": "tsc -p .",
-    "test": "node --test 'test/*.test.ts'"
+    "test": "node --test 'test/*.test.ts'",
+    "smoke": "scripts/smoke.sh"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
