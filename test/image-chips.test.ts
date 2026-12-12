@@ -5,7 +5,7 @@ import { CombinedAutocompleteProvider, type EditorTheme, getKeybindings, type TU
 import { ImageChipEditor } from "../extensions/image-chips/editor.ts";
 import extension from "../extensions/image-chips/index.ts";
 import { missingEditorInternals } from "../extensions/image-chips/internals.ts";
-import { ChipStore, hideClipboardPaths } from "../extensions/image-chips/paths.ts";
+import { chipSpans, expand, hideClipboardPaths, normalize } from "../extensions/image-chips/paths.ts";
 
 const REX = "/var/folders/ab/xyz/T/rex-clipboard-6F1E2D3C-AAAA-BBBB-CCCC-1234567890AB.png";
 const PI = "/var/folders/ab/xyz/T/pi-clipboard-0b1c2d3e-aaaa-bbbb-cccc-1234567890ab.png";
@@ -57,36 +57,39 @@ const caret = (editor: ImageChipEditor) => {
 };
 const text = (editor: ImageChipEditor) => shown(editor.getText());
 
-describe("ChipStore", () => {
+describe("chip text", () => {
 	it("round-trips paths and keeps the cursor after the chip", () => {
-		const chips = new ChipStore();
 		const input = `a ${REX} b ${PI}`;
-		const out = chips.collapse(input, 2 + REX.length);
+		const out = normalize(input, 2 + REX.length, {});
 		assert.equal(shown(out.text), "a [img 1] b [img 2]");
 		assert.equal(out.cursor, "a [img 1]".length);
-		assert.equal(chips.expand(out.text), input);
+		assert.deepEqual(out.table, { 1: REX, 2: PI });
+		assert.equal(expand(out.text, out.table), input);
 	});
 
 	it("moves a cursor inside a path to the end of its chip", () => {
-		const chips = new ChipStore();
-		const out = chips.collapse(`x ${REX} y`, 5);
+		const out = normalize(`x ${REX} y`, 5, {});
 		assert.deepEqual({ text: shown(out.text), cursor: out.cursor }, { text: "x [img 1] y", cursor: "x [img 1]".length });
 	});
 
+	it("numbers chips in reading order", () => {
+		const out = normalize("[img\u00a07] then [img\u00a03]", 0, { 3: PI, 7: REX });
+		assert.equal(shown(out.text), "[img 1] then [img 2]");
+		assert.deepEqual(out.table, { 1: REX, 2: PI });
+	});
+
 	it("never treats [img N] with a normal space as a chip", () => {
-		const chips = new ChipStore();
-		const chip = chips.collapse(REX).text;
-		assert.equal(chips.expand(`${chip} [img 1]`), `${REX} [img 1]`);
-		assert.deepEqual(chips.spans(`[img 1]${chip}`), [{ start: 7, end: 14 }]);
+		const { text, table } = normalize(REX, 0, {});
+		assert.equal(expand(`${text} [img 1]`, table), `${REX} [img 1]`);
+		assert.deepEqual(chipSpans(`[img 1]${text}`, table), [{ start: 7, end: 14 }]);
 	});
 
 	it("leaves other image paths alone", () => {
-		const chips = new ChipStore();
 		const input = "/tmp/screenshot.png and ~/rex-clipboard-x.png";
-		assert.equal(chips.collapse(input).text, input);
+		assert.equal(normalize(input, 0, {}).text, input);
 	});
 
-	it("hides paths in user messages only, with plain text", () => {
+	it("hides paths in user messages, numbered per message with plain text", () => {
 		assert.equal(hideClipboardPaths(`look ${REX} and "${PI}"`), 'look [img 1] and "[img 2]"');
 	});
 });
@@ -283,6 +286,67 @@ describe("ImageChipEditor", () => {
 		assert.equal(text(editor), "/mo [img 1]");
 		assert.equal(editor.getExpandedText(), `/mo ${REX}`);
 	});
+	it("numbers chips 1, 2, 3 in order, even after deleting some", () => {
+		const { editor, submitted } = newEditor();
+		const third = "/var/folders/ab/xyz/T/rex-clipboard-THIRD.png";
+		paste(editor, REX);
+		paste(editor, PI);
+		editor.handleInput(KEY.backspace);
+		editor.handleInput(KEY.backspace);
+		editor.handleInput(KEY.backspace);
+		assert.equal(text(editor), "");
+		paste(editor, REX);
+		paste(editor, PI);
+		paste(editor, third);
+		assert.equal(text(editor), "[img 1] [img 2] [img 3]");
+		editor.handleInput(KEY.home);
+		editor.handleInput(KEY.del); // delete the first chip
+		assert.equal(text(editor), " [img 1] [img 2]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`${PI} ${third}`]);
+	});
+
+	it("undo after renumbering brings back the right images", () => {
+		const { editor, submitted } = newEditor();
+		paste(editor, REX);
+		paste(editor, PI);
+		editor.handleInput(KEY.home);
+		editor.handleInput(KEY.del);
+		assert.equal(text(editor), " [img 1]");
+		assert.equal(editor.getExpandedText(), ` ${PI}`);
+		editor.handleInput(KEY.undo);
+		assert.equal(text(editor), "[img 1] [img 2]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`${REX} ${PI}`]);
+	});
+
+	it("ctrl+w then ctrl+y brings back the same image, even after other pastes", () => {
+		const { editor, submitted } = newEditor();
+		type(editor, "a ");
+		paste(editor, REX);
+		editor.handleInput(KEY.ctrlW);
+		assert.equal(text(editor), "a ");
+		paste(editor, PI);
+		type(editor, " ");
+		editor.handleInput("\x19"); // ctrl+y
+		editor.handleInput(KEY.end);
+		assert.equal(text(editor), "a [img 1] [img 2]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`a ${PI} ${REX}`]);
+	});
+
+	it("leaving history browsing restores the draft's chips", () => {
+		const { editor, submitted } = newEditor();
+		editor.addToHistory(`old ${PI}`);
+		paste(editor, REX);
+		editor.handleInput(KEY.up); // to the start of the line
+		editor.handleInput(KEY.up); // into history
+		assert.equal(text(editor), "old [img 1]");
+		editor.handleInput(KEY.down);
+		assert.equal(text(editor), "[img 1]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [REX]);
+	});
 });
 
 describe("extension", () => {
@@ -316,6 +380,6 @@ describe("extension", () => {
 	});
 
 	it("reports the Pi internals it needs when they are missing", () => {
-		assert.deepEqual(missingEditorInternals({}), ["state", "setCursorCol", "segment", "onSubmit"]);
+		assert.deepEqual(missingEditorInternals({}), ["state", "setCursorCol", "segment", "onSubmit", "killRing", "lastAction"]);
 	});
 });

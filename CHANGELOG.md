@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 - 2026-12-12
+
+- image-chips: chips are numbered 1, 2, 3 in the order they appear in the draft, the same as the transcript. Before, deleted chips and history browsing pushed the numbers up, e.g. `[img 6]` for the first screenshot.
+- image-chips: undo brings back the earlier numbering with the right images, because the number-to-path table is saved with the editor's undo state.
+- image-chips: Ctrl+W then Ctrl+Y brings back the same image. Cut text keeps the real path.
+
 ## 0.3.1 - 2026-12-12
 
 - image-chips: several screenshots pasted in a row were sent as one glued string of paths, so the agent had to guess where each path ended. A path pasted right after a chip now gets a space before it, and chips that touch are sent with a space between their paths.

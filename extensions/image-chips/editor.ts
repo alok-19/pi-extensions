@@ -1,18 +1,28 @@
 import { CustomEditor, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
-import { missingEditorInternals, setCaret, wrapSegment, wrapSubmit } from "./internals.ts";
-import { ChipStore, offsetOf, positionOf } from "./paths.ts";
+import {
+	chipTable,
+	justYanked,
+	missingEditorInternals,
+	setCaret,
+	setChipTable,
+	wrapKillRing,
+	wrapSegment,
+	wrapSubmit,
+} from "./internals.ts";
+import { type ChipTable, chipSpans, mergeChipSegments, normalize, offsetOf, positionOf, sameTable, toSend } from "./paths.ts";
 
 /**
  * Pi's editor, with clipboard screenshot paths shown as `[img N]`.
  *
- * A chip is one unit for cursor moves, deletes, mouse clicks and undo. Every way text leaves
- * the editor (submit, `getExpandedText`) carries the real path, so `!bash`, `/commands`, history
- * and the agent all see the file. Text coming back in (`setText`, history recall) is collapsed
- * again. Chips are numbered per message, like the transcript.
+ * Chips are numbered 1, 2, 3 in reading order, like the transcript. A chip is one unit for cursor
+ * moves, deletes, mouse clicks and undo. Every way text leaves the editor (submit,
+ * `getExpandedText`, the kill ring) carries the real path, so `!bash`, `/commands`, history, Ctrl+Y
+ * and the agent all get the file. Text coming back in is turned into chips again.
  */
 export class ImageChipEditor extends CustomEditor {
-	private readonly chips = new ChipStore();
+	/** Pi resets the editor state before calling `onSubmit`, so keep the table of the text being sent. */
+	private sending: ChipTable = {};
 	/** Pi internals this Pi version lacks. When not empty, the editor must not be used. */
 	readonly missing: string[];
 
@@ -20,15 +30,13 @@ export class ImageChipEditor extends CustomEditor {
 		super(tui, theme, keybindings);
 		this.missing = missingEditorInternals(this);
 		if (this.missing.length > 0) return;
-		wrapSegment(this, (segments, text, mode) => this.chips.mergeSegments(segments, text, mode));
-		wrapSubmit(this, (text) => {
-			const expanded = this.chips.expand(text);
-			this.chips.clear();
-			return expanded;
-		});
+		wrapSegment(this, (segments, text, mode) => mergeChipSegments(segments, text, chipTable(this), mode));
+		wrapSubmit(this, (text) => toSend(text, this.sending));
+		wrapKillRing(this, (text) => toSend(text, chipTable(this)));
 	}
 
 	override handleInput(data: string): void {
+		this.sending = chipTable(this);
 		super.handleInput(data);
 		this.tidy();
 	}
@@ -39,28 +47,32 @@ export class ImageChipEditor extends CustomEditor {
 	}
 
 	override setText(text: string): void {
-		super.setText(this.chips.collapse(text).text);
+		super.setText(text);
+		this.tidy();
 	}
 
 	override getExpandedText(): string {
-		return this.chips.expand(super.getExpandedText());
+		return toSend(super.getExpandedText(), chipTable(this));
 	}
 
-	/** Turn new clipboard paths into chips, and keep the cursor out of a chip. */
+	/** Turn new clipboard paths into chips, renumber chips in order, and keep the cursor out of a chip. */
 	private tidy(): void {
+		if (justYanked(this)) return;
 		const lines = this.getLines();
 		const cursor = this.getCursor();
 		const text = lines.join("\n");
-		const collapsed = this.chips.collapse(text, offsetOf(lines, cursor.line, cursor.col));
-		if (collapsed.text !== text) {
-			const pos = positionOf(collapsed.text, collapsed.cursor);
-			setCaret(this, collapsed.text.split("\n"), pos.line, pos.col);
+		const table = chipTable(this);
+		const next = normalize(text, offsetOf(lines, cursor.line, cursor.col), table);
+		if (!sameTable(next.table, table)) setChipTable(this, next.table);
+		if (next.text !== text) {
+			const pos = positionOf(next.text, next.cursor);
+			setCaret(this, next.text.split("\n"), pos.line, pos.col);
 			this.onChange?.(this.getText());
 			this.tui.requestRender();
 			return;
 		}
 		// Jump-to-char and similar moves can still stop inside a chip. Typing there would break it.
-		const inside = this.chips.spans(lines[cursor.line] ?? "").find((span) => cursor.col > span.start && cursor.col < span.end);
+		const inside = chipSpans(lines[cursor.line] ?? "", next.table).find((span) => cursor.col > span.start && cursor.col < span.end);
 		if (!inside) return;
 		setCaret(this, lines, cursor.line, inside.end);
 		this.tui.requestRender();
