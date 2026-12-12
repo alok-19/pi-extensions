@@ -45,7 +45,9 @@ export class ChipStore {
 			if (path === undefined || match.index === undefined) continue;
 			const start = match.index + prefix.length;
 			const end = start + path.length;
-			const chip = chipText(this.add(path));
+			// Pi only puts a space before a pasted path after a word character. After a chip's `]`
+			// it adds none, and the paths would be sent glued together.
+			const chip = (prefix === "]" ? " " : "") + chipText(this.add(path));
 			out += text.slice(last, start) + chip;
 			if (cursor >= end) cursorOut -= path.length - chip.length;
 			else if (cursor > start) cursorOut = out.length;
@@ -56,9 +58,17 @@ export class ChipStore {
 		return { text: out, cursor: Math.max(0, Math.min(cursorOut, out.length)) };
 	}
 
+	/** Put real paths back. Chips that touch, e.g. after deleting the space between them, still get one. */
 	expand(text: string): string {
 		if (!text.includes(CHIP_START)) return text;
-		return text.replace(CHIP, (chip, id: string) => this.paths.get(Number(id)) ?? chip);
+		let previousEnd = -1;
+		return text.replace(CHIP, (chip, id: string, offset: number) => {
+			const path = this.paths.get(Number(id));
+			if (path === undefined) return chip;
+			const gap = offset === previousEnd ? " " : "";
+			previousEnd = offset + chip.length;
+			return gap + path;
+		});
 	}
 
 	/** Chips in `line` that this store created. */

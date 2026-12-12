@@ -193,18 +193,39 @@ describe("ImageChipEditor", () => {
 		assert.match(rendered, /\[img 1\]/);
 	});
 
-	it("treats adjacent chips as two units", () => {
+	it("several screenshots pasted in a row are sent as separate paths", () => {
+		const { editor, submitted } = newEditor();
+		const third = "/var/folders/ab/xyz/T/rex-clipboard-THIRD.png";
+		paste(editor, REX);
+		paste(editor, PI);
+		editor.insertTextAtCursor(third); // Pi's Ctrl+V inserts with no space
+		assert.equal(caret(editor), "[img 1] [img 2] [img 3]|");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`${REX} ${PI} ${third}`]);
+	});
+
+	it("chips that touch still send separate paths", () => {
 		const { editor, submitted } = newEditor();
 		paste(editor, REX);
-		editor.insertTextAtCursor(PI);
-		assert.equal(caret(editor), "[img 1][img 2]|");
+		paste(editor, PI);
 		editor.handleInput(KEY.left);
+		editor.handleInput(KEY.backspace); // delete the space between them
 		assert.equal(caret(editor), "[img 1]|[img 2]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`${REX} ${PI}`]);
+	});
+
+	it("treats each chip as its own unit", () => {
+		const { editor, submitted } = newEditor();
+		paste(editor, REX);
+		paste(editor, PI);
+		editor.handleInput(KEY.left);
+		assert.equal(caret(editor), "[img 1] |[img 2]");
 		editor.handleInput(KEY.right);
-		assert.equal(caret(editor), "[img 1][img 2]|");
+		assert.equal(caret(editor), "[img 1] [img 2]|");
 		editor.handleInput(KEY.left);
 		editor.handleInput(KEY.del);
-		assert.equal(caret(editor), "[img 1]|");
+		assert.equal(caret(editor), "[img 1] |");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [REX]);
 	});

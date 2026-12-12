@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-12
+
+- image-chips: several screenshots pasted in a row were sent as one glued string of paths, so the agent had to guess where each path ended. A path pasted right after a chip now gets a space before it, and chips that touch are sent with a space between their paths.
+
 ## 0.3.0 - 2026-12-12
 
 - image-chips: chips are numbered from 1 in each message, matching the transcript.
