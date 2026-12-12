@@ -1,0 +1,20 @@
+{
+  "name": "pi-extensions",
+  "version": "0.1.0",
+  "description": "Alok's Pi extensions, installed as one package.",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "author": "Alok Ranjan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alok-19/pi-extensions.git"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "pi": {
+    "extensions": ["./extensions/image-chips/index.ts"]
+  }
+}
