@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 - 2026-12-12
+
+- image-chips: `!bash` commands and extension `/commands` now get the real path instead of `[img 1]`.
+- image-chips: a chip is one unit for every cursor move and delete (word moves, Ctrl+W, Alt+D, up/down, jump-to-char). Before, some of them cut into a chip and the path was lost or swapped for another screenshot.
+- image-chips: undo after deleting a chip brings back only the chip.
+- image-chips: a second image pasted right after a chip now becomes a chip too.
+- image-chips: typed `[img N]` text is only expanded when it matches a chip pasted in the same editor. The `input` hook that rewrote `[img N]` in every message is gone.
+- image-chips: if a Pi update removes the editor internals it needs, it turns off with a warning instead of breaking the editor.
+- Added a typecheck, tests against Pi's real editor, and CI.
+
 ## 0.1.0 - 2026-12-12
 
 - image-chips: pasted Rex and Pi clipboard screenshots show as `[img 1]` instead of a temp path. The real path is restored when the message is sent.

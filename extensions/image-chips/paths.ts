@@ -1,70 +1,128 @@
-/** Clipboard screenshots Rex and Pi drop into the prompt. Other image paths stay as typed. */
+/**
+ * Clipboard screenshots Rex and Pi drop into the prompt. Other image paths stay as typed.
+ * A path may follow `]` because Pi's Ctrl+V inserts a second image right after a chip.
+ */
 const CLIPBOARD_IMAGE =
-	/(^|[\s"'`(])(\/(?:[^/\s"'`)]+\/)*(?:rex-clipboard|pi-clipboard)-[^/\s"'`)]+\.(?:png|jpe?g|gif|webp|bmp))/gi;
+	/(^|[\s"'`(\]])(\/(?:[^/\s"'`)]+\/)*(?:rex-clipboard|pi-clipboard)-[^/\s"'`)]+\.(?:png|jpe?g|gif|webp|bmp))/gi;
 
 const CHIP = /\[img (\d+)\]/g;
 
-export interface CollapseResult {
-	text: string;
-	cursor: number;
+const chipText = (id: number): string => `[img ${id}]`;
+
+/** Cheap check before running the full pattern. */
+export function hasClipboardPath(text: string): boolean {
+	return text.includes("rex-clipboard-") || text.includes("pi-clipboard-");
 }
 
-export function collapseClipboardPaths(
-	text: string,
-	cursor: number,
-	images: Map<number, string>,
-	nextId: () => number,
-): CollapseResult {
-	const pattern = new RegExp(CLIPBOARD_IMAGE.source, "gi");
-	const replacements: { start: number; end: number; chip: string }[] = [];
-	for (const match of text.matchAll(pattern)) {
-		const path = match[2];
-		if (path === undefined || match.index === undefined) continue;
-		const id = nextId();
-		images.set(id, path);
-		replacements.push({ start: match.index + match[1].length, end: match.index + match[0].length, chip: `[img ${id}]` });
-	}
-	if (replacements.length === 0) return { text, cursor };
+export interface Span {
+	start: number;
+	end: number;
+}
 
-	let out = "";
-	let last = 0;
-	let cursorOut = cursor;
-	let placedInside = false;
-	for (const replacement of replacements) {
-		out += text.slice(last, replacement.start) + replacement.chip;
-		const shrink = replacement.end - replacement.start - replacement.chip.length;
-		if (!placedInside && cursor >= replacement.end) cursorOut -= shrink;
-		if (!placedInside && cursor > replacement.start && cursor < replacement.end) {
-			cursorOut = out.length;
-			placedInside = true;
+/**
+ * The chips of one editor: which id stands for which path, and the next id to hand out.
+ * Only chips this store created are atomic or expanded. Any other `[img N]` is plain text.
+ */
+export class ChipStore {
+	private readonly paths = new Map<number, string>();
+	private readonly ids = new Map<string, number>();
+	private nextId = 1;
+
+	/** Replace clipboard paths in `text` with chips. `cursor` is an offset into `text`. */
+	collapse(text: string, cursor = text.length): { text: string; cursor: number } {
+		if (!hasClipboardPath(text)) return { text, cursor };
+		let out = "";
+		let last = 0;
+		let cursorOut = cursor;
+		for (const match of text.matchAll(CLIPBOARD_IMAGE)) {
+			const prefix = match[1] ?? "";
+			const path = match[2];
+			if (path === undefined || match.index === undefined) continue;
+			const start = match.index + prefix.length;
+			const end = start + path.length;
+			const chip = chipText(this.add(path));
+			out += text.slice(last, start) + chip;
+			if (cursor >= end) cursorOut -= path.length - chip.length;
+			else if (cursor > start) cursorOut = out.length;
+			last = end;
 		}
-		last = replacement.end;
+		if (last === 0) return { text, cursor };
+		out += text.slice(last);
+		return { text: out, cursor: Math.max(0, Math.min(cursorOut, out.length)) };
 	}
-	out += text.slice(last);
-	return { text: out, cursor: Math.max(0, Math.min(cursorOut, out.length)) };
-}
 
-export function expandChips(text: string, images: ReadonlyMap<number, string>): string {
-	return text.replace(new RegExp(CHIP.source, "g"), (chip, id: string) => images.get(Number(id)) ?? chip);
+	expand(text: string): string {
+		if (!text.includes("[img ")) return text;
+		return text.replace(CHIP, (chip, id: string) => this.paths.get(Number(id)) ?? chip);
+	}
+
+	/** Chips in `line` that this store created. */
+	spans(line: string): Span[] {
+		const spans: Span[] = [];
+		if (!line.includes("[img ")) return spans;
+		for (const match of line.matchAll(CHIP)) {
+			if (match.index === undefined || !this.paths.has(Number(match[1]))) continue;
+			spans.push({ start: match.index, end: match.index + match[0].length });
+		}
+		return spans;
+	}
+
+	/**
+	 * Merge the segments inside a chip into one segment, so the editor moves over, deletes,
+	 * and wraps a chip as one unit. Pi does the same for its own `[paste #N]` markers.
+	 *
+	 * Pi's word moves treat any segment containing a space as whitespace, and `[img 1]` has one.
+	 * So in word mode a chip is reported as a single word of the same length. Word moves only
+	 * read a segment's length and kind, never its text.
+	 */
+	mergeSegments(segments: Iterable<Intl.SegmentData>, text: string, mode?: "grapheme" | "word"): Iterable<Intl.SegmentData> {
+		const chips = this.spans(text);
+		if (chips.length === 0) return segments;
+		const out: Intl.SegmentData[] = [];
+		const piece = (start: number, end: number): Intl.SegmentData => ({ segment: text.slice(start, end), index: start, input: text });
+		const chipPiece = (span: Span): Intl.SegmentData =>
+			mode === "word"
+				? { segment: "x".repeat(span.end - span.start), index: span.start, input: text, isWordLike: true }
+				: piece(span.start, span.end);
+		let chip = 0;
+		let emitted = -1;
+		for (const seg of segments) {
+			const segEnd = seg.index + seg.segment.length;
+			while (chip < chips.length && (chips[chip]?.end ?? 0) <= seg.index) chip++;
+			const span = chips[chip];
+			if (span === undefined || segEnd <= span.start) {
+				out.push(seg);
+				continue;
+			}
+			if (seg.index < span.start) out.push(piece(seg.index, span.start));
+			if (emitted !== chip) {
+				out.push(chipPiece(span));
+				emitted = chip;
+			}
+			if (segEnd > span.end) out.push(piece(span.end, segEnd));
+		}
+		return out;
+	}
+
+	/** The same path always gets the same id, so history entries stay equal and dedupe. */
+	private add(path: string): number {
+		const known = this.ids.get(path);
+		if (known !== undefined) return known;
+		const id = this.nextId++;
+		this.paths.set(id, path);
+		this.ids.set(path, id);
+		return id;
+	}
 }
 
 /** Hide clipboard paths in a transcript. Numbering starts at 1 for that message. */
 export function hideClipboardPaths(markdown: string): string {
+	if (!hasClipboardPath(markdown)) return markdown;
 	let n = 0;
-	return markdown.replace(new RegExp(CLIPBOARD_IMAGE.source, "gi"), (match, prefix: string) => {
+	return markdown.replace(CLIPBOARD_IMAGE, (_match, prefix: string) => {
 		n += 1;
-		return `${prefix}[img ${n}]`;
+		return `${prefix}${chipText(n)}`;
 	});
-}
-
-export function chipSpan(line: string, col: number): { start: number; end: number } | undefined {
-	for (const match of line.matchAll(new RegExp(CHIP.source, "g"))) {
-		if (match.index === undefined) continue;
-		const start = match.index;
-		const end = start + match[0].length;
-		if (col >= start && col <= end) return { start, end };
-	}
-	return undefined;
 }
 
 export function offsetOf(lines: readonly string[], line: number, col: number): number {
@@ -75,10 +133,7 @@ export function offsetOf(lines: readonly string[], line: number, col: number): n
 }
 
 export function positionOf(text: string, offset: number): { line: number; col: number } {
-	const bounded = Math.max(0, Math.min(offset, text.length));
-	if (bounded === 0) return { line: 0, col: 0 };
-	const line = text.slice(0, bounded).split("\n").length - 1;
-	const newline = text.lastIndexOf("\n", bounded - 1);
-	const col = newline === -1 ? bounded : bounded - newline - 1;
-	return { line, col };
+	const before = text.slice(0, Math.max(0, Math.min(offset, text.length)));
+	const newline = before.lastIndexOf("\n");
+	return { line: before.split("\n").length - 1, col: before.length - newline - 1 };
 }
