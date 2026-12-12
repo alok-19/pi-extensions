@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-12
+
+- image-chips: chips are numbered from 1 in each message, matching the transcript.
+- image-chips: a chip uses a no-break space, so `[img 1]` typed or copied from the transcript is never expanded to a path.
+- image-chips: history keeps the real path, so the same prompt sent twice is stored once.
+- image-chips: warns when it replaces another extension's editor.
+- CI runs against the locked and the latest Pi, and weekly.
+
 ## 0.2.0 - 2026-12-12
 
 - image-chips: `!bash` commands and extension `/commands` now get the real path instead of `[img 1]`.

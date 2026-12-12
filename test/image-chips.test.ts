@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { KeybindingsManager } from "@earendil-works/pi-coding-agent";
-import { type EditorTheme, getKeybindings, type TUI } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, KeybindingsManager } from "@earendil-works/pi-coding-agent";
+import { CombinedAutocompleteProvider, type EditorTheme, getKeybindings, type TUI } from "@earendil-works/pi-tui";
 import { ImageChipEditor } from "../extensions/image-chips/editor.ts";
+import extension from "../extensions/image-chips/index.ts";
+import { missingEditorInternals } from "../extensions/image-chips/internals.ts";
 import { ChipStore, hideClipboardPaths } from "../extensions/image-chips/paths.ts";
 
 const REX = "/var/folders/ab/xyz/T/rex-clipboard-6F1E2D3C-AAAA-BBBB-CCCC-1234567890AB.png";
@@ -11,6 +13,7 @@ const PI = "/var/folders/ab/xyz/T/pi-clipboard-0b1c2d3e-aaaa-bbbb-cccc-123456789
 const KEY = {
 	left: "\x1b[D",
 	right: "\x1b[C",
+	up: "\x1b[A",
 	down: "\x1b[B",
 	backspace: "\x7f",
 	del: "\x1b[3~",
@@ -22,7 +25,11 @@ const KEY = {
 	undo: "\x1f",
 	home: "\x01",
 	end: "\x05",
+	jump: "\x1d",
 };
+
+/** Editor chips use a no-break space. Tests read them with a normal space. */
+const shown = (text: string) => text.replaceAll(" ", " ");
 
 function newEditor() {
 	const tui = { requestRender() {}, terminal: { rows: 40, columns: 80 } } as unknown as TUI;
@@ -30,8 +37,11 @@ function newEditor() {
 	const editor = new ImageChipEditor(tui, theme, getKeybindings() as KeybindingsManager);
 	assert.deepEqual(editor.missing, []);
 	const submitted: string[] = [];
-	// Pi assigns onSubmit after the factory returns, like this.
-	editor.onSubmit = (text) => submitted.push(text);
+	// Pi assigns onSubmit after the factory returns, then adds what was sent to history.
+	editor.onSubmit = (text) => {
+		submitted.push(text);
+		editor.addToHistory(text);
+	};
 	editor.render(80);
 	return { editor, submitted };
 }
@@ -42,39 +52,41 @@ const type = (editor: ImageChipEditor, text: string) => {
 const paste = (editor: ImageChipEditor, text: string) => editor.handleInput(`\x1b[200~${text}\x1b[201~`);
 const caret = (editor: ImageChipEditor) => {
 	const { line, col } = editor.getCursor();
-	const text = editor.getLines()[line] ?? "";
+	const text = shown(editor.getLines()[line] ?? "");
 	return `${text.slice(0, col)}|${text.slice(col)}`;
 };
+const text = (editor: ImageChipEditor) => shown(editor.getText());
 
 describe("ChipStore", () => {
 	it("round-trips paths and keeps the cursor after the chip", () => {
 		const chips = new ChipStore();
-		const text = `a ${REX} b ${PI}`;
-		const out = chips.collapse(text, 2 + REX.length);
-		assert.equal(out.text, "a [img 1] b [img 2]");
+		const input = `a ${REX} b ${PI}`;
+		const out = chips.collapse(input, 2 + REX.length);
+		assert.equal(shown(out.text), "a [img 1] b [img 2]");
 		assert.equal(out.cursor, "a [img 1]".length);
-		assert.equal(chips.expand(out.text), text);
+		assert.equal(chips.expand(out.text), input);
 	});
 
 	it("moves a cursor inside a path to the end of its chip", () => {
 		const chips = new ChipStore();
-		assert.deepEqual(chips.collapse(`x ${REX} y`, 5), { text: "x [img 1] y", cursor: "x [img 1]".length });
+		const out = chips.collapse(`x ${REX} y`, 5);
+		assert.deepEqual({ text: shown(out.text), cursor: out.cursor }, { text: "x [img 1] y", cursor: "x [img 1]".length });
 	});
 
-	it("leaves [img N] it did not create alone", () => {
+	it("never treats [img N] with a normal space as a chip", () => {
 		const chips = new ChipStore();
-		chips.collapse(REX);
-		assert.equal(chips.expand("see [img 1] and [img 7]"), `see ${REX} and [img 7]`);
-		assert.deepEqual(chips.spans("[img 7][img 1]"), [{ start: 7, end: 14 }]);
+		const chip = chips.collapse(REX).text;
+		assert.equal(chips.expand(`${chip} [img 1]`), `${REX} [img 1]`);
+		assert.deepEqual(chips.spans(`[img 1]${chip}`), [{ start: 7, end: 14 }]);
 	});
 
 	it("leaves other image paths alone", () => {
 		const chips = new ChipStore();
-		const text = "/tmp/screenshot.png and ~/rex-clipboard-x.png";
-		assert.equal(chips.collapse(text).text, text);
+		const input = "/tmp/screenshot.png and ~/rex-clipboard-x.png";
+		assert.equal(chips.collapse(input).text, input);
 	});
 
-	it("hides paths in the transcript, numbered per message", () => {
+	it("hides paths in user messages only, with plain text", () => {
 		assert.equal(hideClipboardPaths(`look ${REX} and "${PI}"`), 'look [img 1] and "[img 2]"');
 	});
 });
@@ -98,6 +110,23 @@ describe("ImageChipEditor", () => {
 		editor.insertTextAtCursor(PI);
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`!file ${REX}`, `/mycmd ${PI}`]);
+	});
+
+	it("numbers chips from 1 in every message, like the transcript", () => {
+		const { editor } = newEditor();
+		paste(editor, REX);
+		editor.handleInput(KEY.enter);
+		paste(editor, PI);
+		assert.equal(text(editor), "[img 1]");
+		assert.equal(editor.getExpandedText(), PI);
+	});
+
+	it("sends typed or copied [img 1] as typed, even next to a real chip", () => {
+		const { editor, submitted } = newEditor();
+		paste(editor, PI);
+		type(editor, " see [img 1]");
+		editor.handleInput(KEY.enter);
+		assert.deepEqual(submitted, [`${PI} see [img 1]`]);
 	});
 
 	it("deletes a chip as one unit with backspace, delete, ctrl+w and alt+d", () => {
@@ -132,7 +161,7 @@ describe("ImageChipEditor", () => {
 	it("never leaves the cursor inside a chip", () => {
 		const { editor } = newEditor();
 		editor.setText(`abcdefghij\nx ${REX}`);
-		editor.handleInput("\x1b[A"); // up, to the end of line 1
+		editor.handleInput(KEY.up);
 		editor.handleInput(KEY.home);
 		for (let i = 0; i < 5; i++) editor.handleInput(KEY.right);
 		editor.handleInput(KEY.down); // column 5 is inside "[img 1]" on line 2
@@ -142,11 +171,26 @@ describe("ImageChipEditor", () => {
 		assert.equal(caret(editor), "x |[img 1]");
 		editor.handleInput(KEY.altRight);
 		assert.equal(caret(editor), "x [img 1]|");
-		editor.handleInput("\x1d"); // ctrl+] jump to the next "g"
 		editor.handleInput(KEY.home);
-		editor.handleInput("\x1d");
-		editor.handleInput("g");
+		editor.handleInput(KEY.jump);
+		editor.handleInput("g"); // jump to the "g" inside the chip
 		assert.equal(caret(editor), "x [img 1]|");
+	});
+
+	it("a mouse click inside a chip puts the cursor at its edge", () => {
+		const { editor } = newEditor();
+		editor.setText(`ab ${REX} cd`);
+		editor.render(80);
+		const event = { type: "click", button: "left", x: 6, y: 1, screenX: 6, screenY: 1, width: 80, height: 3, shift: false, alt: false, ctrl: false };
+		editor.handleMouse(event as unknown as Parameters<ImageChipEditor["handleMouse"]>[0]);
+		assert.equal(caret(editor), "ab |[img 1] cd");
+	});
+
+	it("does not split a chip when the line wraps", () => {
+		const { editor } = newEditor();
+		editor.setText(`aaaaaaaaaaaaaaa ${REX} bbb`);
+		const rendered = editor.render(24).map(shown).join("\n");
+		assert.match(rendered, /\[img 1\]/);
 	});
 
 	it("treats adjacent chips as two units", () => {
@@ -173,42 +217,84 @@ describe("ImageChipEditor", () => {
 		for (let i = 0; i < 4; i++) editor.handleInput(KEY.left);
 		editor.handleInput(KEY.backspace);
 		editor.handleInput(KEY.undo);
-		assert.equal(editor.getText(), "see [img 1] now");
+		assert.equal(text(editor), "see [img 1] now");
 	});
 
 	it("collapses text set from outside and keeps getExpandedText real", () => {
 		const { editor } = newEditor();
 		editor.setText(`restore ${REX}`);
-		assert.equal(editor.getText(), "restore [img 1]");
+		assert.equal(text(editor), "restore [img 1]");
 		assert.equal(editor.getExpandedText(), `restore ${REX}`);
 	});
 
-	it("history keeps chips that still expand", () => {
+	it("history recall shows chips and sends the real path", () => {
 		const { editor, submitted } = newEditor();
 		editor.addToHistory(`old ${PI}`);
-		editor.handleInput("\x1b[A"); // up recalls history
-		assert.equal(editor.getText(), "old [img 1]");
+		editor.handleInput(KEY.up);
+		assert.equal(text(editor), "old [img 1]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`old ${PI}`]);
 	});
 
-	it("the same prompt added to history twice is kept once", () => {
+	it("the same prompt sent twice is kept once in history", () => {
 		const { editor } = newEditor();
-		editor.addToHistory(`old ${PI}`);
-		editor.addToHistory(`other`);
-		editor.addToHistory(`old ${PI}`);
-		editor.handleInput("\x1b[A");
-		assert.equal(editor.getText(), "old [img 1]");
-		editor.handleInput("\x1b[A");
-		assert.equal(editor.getText(), "other");
-		editor.handleInput("\x1b[A");
-		assert.equal(editor.getText(), "other", "no third entry");
+		paste(editor, PI);
+		editor.handleInput(KEY.enter);
+		type(editor, "other");
+		editor.handleInput(KEY.enter);
+		paste(editor, PI);
+		editor.handleInput(KEY.enter);
+		editor.handleInput(KEY.up);
+		assert.equal(text(editor), "[img 1]");
+		editor.handleInput(KEY.up);
+		assert.equal(text(editor), "other");
+		editor.handleInput(KEY.up);
+		assert.equal(text(editor), "other", "no third entry");
 	});
 
-	it("does not expand typed [img N] that no paste created", () => {
-		const { editor, submitted } = newEditor();
-		type(editor, "about [img 1]");
-		editor.handleInput(KEY.enter);
-		assert.deepEqual(submitted, ["about [img 1]"]);
+	it("a paste while autocomplete is open still becomes a chip", async () => {
+		const { editor } = newEditor();
+		editor.setAutocompleteProvider(new CombinedAutocompleteProvider([{ name: "model", description: "Pick a model" }], "/tmp"));
+		type(editor, "/mo");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.ok(editor.isShowingAutocomplete(), "autocomplete should be open");
+		paste(editor, ` ${REX}`);
+		assert.equal(text(editor), "/mo [img 1]");
+		assert.equal(editor.getExpandedText(), `/mo ${REX}`);
+	});
+});
+
+describe("extension", () => {
+	function load(previous?: object) {
+		const notes: string[] = [];
+		let factory: object | undefined;
+		let start: ((event: unknown, ctx: unknown) => void) | undefined;
+		const pi = {
+			on: (name: string, handler: (event: unknown, ctx: unknown) => void) => {
+				if (name === "session_start") start = handler;
+			},
+			registerMarkdownTransformer: () => {},
+		};
+		extension(pi as unknown as ExtensionAPI);
+		const ui = {
+			getEditorComponent: () => previous,
+			setEditorComponent: (next: object) => {
+				factory = next;
+			},
+			notify: (message: string) => notes.push(message),
+		};
+		start?.({}, { ui });
+		return { notes, factory };
+	}
+
+	it("warns when it replaces another extension's editor, not its own", () => {
+		assert.equal(load(() => undefined).notes.length, 1);
+		const first = load();
+		assert.deepEqual(first.notes, []);
+		assert.deepEqual(load(first.factory).notes, [], "reload does not warn");
+	});
+
+	it("reports the Pi internals it needs when they are missing", () => {
+		assert.deepEqual(missingEditorInternals({}), ["state", "setCursorCol", "segment", "onSubmit"]);
 	});
 });

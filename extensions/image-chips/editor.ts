@@ -6,9 +6,10 @@ import { ChipStore, offsetOf, positionOf } from "./paths.ts";
 /**
  * Pi's editor, with clipboard screenshot paths shown as `[img N]`.
  *
- * A chip is one unit for cursor moves, deletes and undo. Every way text leaves the editor
- * (submit, `getExpandedText`, history) carries the real path, so `!bash`, `/commands` and the
- * agent all see the file. Text coming in (`setText`, history) is collapsed again.
+ * A chip is one unit for cursor moves, deletes, mouse clicks and undo. Every way text leaves
+ * the editor (submit, `getExpandedText`) carries the real path, so `!bash`, `/commands`, history
+ * and the agent all see the file. Text coming back in (`setText`, history recall) is collapsed
+ * again. Chips are numbered per message, like the transcript.
  */
 export class ImageChipEditor extends CustomEditor {
 	private readonly chips = new ChipStore();
@@ -20,7 +21,11 @@ export class ImageChipEditor extends CustomEditor {
 		this.missing = missingEditorInternals(this);
 		if (this.missing.length > 0) return;
 		wrapSegment(this, (segments, text, mode) => this.chips.mergeSegments(segments, text, mode));
-		wrapSubmit(this, (text) => this.chips.expand(text));
+		wrapSubmit(this, (text) => {
+			const expanded = this.chips.expand(text);
+			this.chips.clear();
+			return expanded;
+		});
 	}
 
 	override handleInput(data: string): void {
@@ -35,10 +40,6 @@ export class ImageChipEditor extends CustomEditor {
 
 	override setText(text: string): void {
 		super.setText(this.chips.collapse(text).text);
-	}
-
-	override addToHistory(text: string): void {
-		super.addToHistory(this.chips.collapse(text).text);
 	}
 
 	override getExpandedText(): string {

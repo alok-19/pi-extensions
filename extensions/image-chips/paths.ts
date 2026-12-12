@@ -5,9 +5,14 @@
 const CLIPBOARD_IMAGE =
 	/(^|[\s"'`(\]])(\/(?:[^/\s"'`)]+\/)*(?:rex-clipboard|pi-clipboard)-[^/\s"'`)]+\.(?:png|jpe?g|gif|webp|bmp))/gi;
 
-const CHIP = /\[img (\d+)\]/g;
-
-const chipText = (id: number): string => `[img ${id}]`;
+/**
+ * An editor chip is `[img N]` with a no-break space, so it looks like `[img 1]` but `[img 1]`
+ * typed or copied from the transcript (a normal space) can never be mistaken for one.
+ */
+const NBSP = "\u00a0";
+const CHIP = /\[img\u00a0(\d+)\]/g;
+const CHIP_START = `[img${NBSP}`;
+const chipText = (id: number): string => `${CHIP_START}${id}]`;
 
 /** Cheap check before running the full pattern. */
 export function hasClipboardPath(text: string): boolean {
@@ -20,8 +25,8 @@ export interface Span {
 }
 
 /**
- * The chips of one editor: which id stands for which path, and the next id to hand out.
- * Only chips this store created are atomic or expanded. Any other `[img N]` is plain text.
+ * The chips of one editor draft: which id stands for which path, and the next id to hand out.
+ * Only chips this store created are atomic or expanded. Any other text is left alone.
  */
 export class ChipStore {
 	private readonly paths = new Map<number, string>();
@@ -52,14 +57,14 @@ export class ChipStore {
 	}
 
 	expand(text: string): string {
-		if (!text.includes("[img ")) return text;
+		if (!text.includes(CHIP_START)) return text;
 		return text.replace(CHIP, (chip, id: string) => this.paths.get(Number(id)) ?? chip);
 	}
 
 	/** Chips in `line` that this store created. */
 	spans(line: string): Span[] {
 		const spans: Span[] = [];
-		if (!line.includes("[img ")) return spans;
+		if (!line.includes(CHIP_START)) return spans;
 		for (const match of line.matchAll(CHIP)) {
 			if (match.index === undefined || !this.paths.has(Number(match[1]))) continue;
 			spans.push({ start: match.index, end: match.index + match[0].length });
@@ -104,7 +109,14 @@ export class ChipStore {
 		return out;
 	}
 
-	/** The same path always gets the same id, so history entries stay equal and dedupe. */
+	/** Forget every chip. Call once a draft is sent, so the next message numbers from 1 again. */
+	clear(): void {
+		this.paths.clear();
+		this.ids.clear();
+		this.nextId = 1;
+	}
+
+	/** The same path gets the same id within a draft. */
 	private add(path: string): number {
 		const known = this.ids.get(path);
 		if (known !== undefined) return known;
@@ -115,13 +127,16 @@ export class ChipStore {
 	}
 }
 
-/** Hide clipboard paths in a transcript. Numbering starts at 1 for that message. */
+/**
+ * Hide clipboard paths in a transcript, numbered from 1 per message like the editor.
+ * Uses a normal space, so copying this text back into the editor never makes a chip.
+ */
 export function hideClipboardPaths(markdown: string): string {
 	if (!hasClipboardPath(markdown)) return markdown;
 	let n = 0;
 	return markdown.replace(CLIPBOARD_IMAGE, (_match, prefix: string) => {
 		n += 1;
-		return `${prefix}${chipText(n)}`;
+		return `${prefix}[img ${n}]`;
 	});
 }
 

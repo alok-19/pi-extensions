@@ -16,7 +16,11 @@ After a change here, bump `version` in `package.json`, add a `CHANGELOG.md` entr
 | --- | --- |
 | image-chips | A pasted `rex-clipboard` or `pi-clipboard` screenshot shows as `[img 1]`. The chip moves and deletes as one unit. Sending, `!bash`, `/commands`, history and the external editor all get the real path. |
 
-image-chips replaces Pi's editor. If another extension also replaces the editor, the one that loads last wins. It reaches into private parts of Pi's editor; if a Pi update removes them, it turns itself off with a warning and Pi's normal editor is used.
+Chips are numbered from 1 in each message, the same as in the transcript. A chip uses a no-break space, so `[img 1]` you type or copy from the transcript stays plain text.
+
+image-chips replaces Pi's editor, so it warns if another extension had already replaced it. It reaches into private parts of Pi's editor; if a Pi update removes them, it turns itself off with a warning and Pi's normal editor is used. CI also runs the tests against the latest Pi every week.
+
+Two places still show the full temp path, because Pi draws them and gives extensions no hook: the dim `Steering:` / `Follow-up:` line for a message queued while Pi is busy, and the `$ command` line of a `!bash` command. The path is right in both; only the display differs.
 
 ## Develop
 
