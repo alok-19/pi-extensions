@@ -10,10 +10,12 @@ import {
 	wrapSegment,
 	wrapSubmit,
 } from "./internals.ts";
-import { type ChipTable, chipSpans, mergeChipSegments, normalize, offsetOf, positionOf, sameTable, toSend } from "./paths.ts";
+import { type ChipTable, chipSpans, mergeChipSegments, normalize, offsetOf, positionOf, sameTable, styleChips, toSend } from "./paths.ts";
+
+const cyan = (text: string): string => `\x1b[36m${text}\x1b[39m`;
 
 /**
- * Pi's editor, with clipboard screenshot paths shown as `[img N]`.
+ * Pi's editor, with clipboard screenshot paths shown as cyan `[Image #N]` chips.
  *
  * Chips are numbered 1, 2, 3 in reading order, like the transcript. A chip is one unit for cursor
  * moves, deletes, mouse clicks and undo. Every way text leaves the editor (submit,
@@ -49,6 +51,12 @@ export class ImageChipEditor extends CustomEditor {
 	override setText(text: string): void {
 		super.setText(text);
 		this.tidy();
+	}
+
+	/** Color chips cyan. Plain ANSI cyan follows the terminal palette; Pi's themes have no cyan token. */
+	override render(width: number): string[] {
+		const table = chipTable(this);
+		return super.render(width).map((line) => styleChips(line, table, cyan));
 	}
 
 	override getExpandedText(): string {

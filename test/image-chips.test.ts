@@ -61,27 +61,27 @@ describe("chip text", () => {
 	it("round-trips paths and keeps the cursor after the chip", () => {
 		const input = `a ${REX} b ${PI}`;
 		const out = normalize(input, 2 + REX.length, {});
-		assert.equal(shown(out.text), "a [img 1] b [img 2]");
-		assert.equal(out.cursor, "a [img 1]".length);
+		assert.equal(shown(out.text), "a [Image #1] b [Image #2]");
+		assert.equal(out.cursor, "a [Image #1]".length);
 		assert.deepEqual(out.table, { 1: REX, 2: PI });
 		assert.equal(expand(out.text, out.table), input);
 	});
 
 	it("moves a cursor inside a path to the end of its chip", () => {
 		const out = normalize(`x ${REX} y`, 5, {});
-		assert.deepEqual({ text: shown(out.text), cursor: out.cursor }, { text: "x [img 1] y", cursor: "x [img 1]".length });
+		assert.deepEqual({ text: shown(out.text), cursor: out.cursor }, { text: "x [Image #1] y", cursor: "x [Image #1]".length });
 	});
 
 	it("numbers chips in reading order", () => {
-		const out = normalize("[img\u00a07] then [img\u00a03]", 0, { 3: PI, 7: REX });
-		assert.equal(shown(out.text), "[img 1] then [img 2]");
+		const out = normalize("[Image\u00a0#7] then [Image\u00a0#3]", 0, { 3: PI, 7: REX });
+		assert.equal(shown(out.text), "[Image #1] then [Image #2]");
 		assert.deepEqual(out.table, { 1: REX, 2: PI });
 	});
 
-	it("never treats [img N] with a normal space as a chip", () => {
+	it("never treats [Image #N] with a normal space as a chip", () => {
 		const { text, table } = normalize(REX, 0, {});
-		assert.equal(expand(`${text} [img 1]`, table), `${REX} [img 1]`);
-		assert.deepEqual(chipSpans(`[img 1]${text}`, table), [{ start: 7, end: 14 }]);
+		assert.equal(expand(`${text} [Image #1]`, table), `${REX} [Image #1]`);
+		assert.deepEqual(chipSpans(`[Image #1]${text}`, table), [{ start: 10, end: 20 }]);
 	});
 
 	it("leaves other image paths alone", () => {
@@ -90,7 +90,7 @@ describe("chip text", () => {
 	});
 
 	it("hides paths in user messages, numbered per message with plain text", () => {
-		assert.equal(hideClipboardPaths(`look ${REX} and "${PI}"`), 'look [img 1] and "[img 2]"');
+		assert.equal(hideClipboardPaths(`look ${REX} and "${PI}"`), 'look [Image #1] and "[Image #2]"');
 	});
 });
 
@@ -99,9 +99,18 @@ describe("ImageChipEditor", () => {
 		const { editor, submitted } = newEditor();
 		type(editor, "look ");
 		paste(editor, REX);
-		assert.equal(caret(editor), "look [img 1]|");
+		assert.equal(caret(editor), "look [Image #1]|");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`look ${REX}`]);
+	});
+
+	it("draws chips in cyan, but not typed [Image #1] text", () => {
+		const { editor } = newEditor();
+		type(editor, "a [Image #1] ");
+		paste(editor, REX);
+		type(editor, " b");
+		const line = editor.render(80).find((l) => l.includes("a [Image")) ?? "";
+		assert.ok(line.includes("a [Image #1] \x1b[36m[Image #1]\x1b[39m b"), JSON.stringify(line));
 	});
 
 	it("chips a path pasted right after punctuation, where Pi adds no space", () => {
@@ -109,10 +118,10 @@ describe("ImageChipEditor", () => {
 			const { editor, submitted } = newEditor();
 			type(editor, `topics${mark}`);
 			paste(editor, REX);
-			assert.equal(caret(editor), `topics${mark}[img 1]|`, mark);
+			assert.equal(caret(editor), `topics${mark}[Image #1]|`, mark);
 			editor.handleInput(KEY.enter);
 			assert.deepEqual(submitted, [`topics${mark}${REX}`], mark);
-			assert.equal(hideClipboardPaths(submitted[0] ?? ""), `topics${mark}[img 1]`, mark);
+			assert.equal(hideClipboardPaths(submitted[0] ?? ""), `topics${mark}[Image #1]`, mark);
 		}
 	});
 
@@ -132,20 +141,20 @@ describe("ImageChipEditor", () => {
 		paste(editor, REX);
 		editor.handleInput(KEY.enter);
 		paste(editor, PI);
-		assert.equal(text(editor), "[img 1]");
+		assert.equal(text(editor), "[Image #1]");
 		assert.equal(editor.getExpandedText(), PI);
 	});
 
-	it("sends typed or copied [img 1] as typed, even next to a real chip", () => {
+	it("sends typed or copied [Image #1] as typed, even next to a real chip", () => {
 		const { editor, submitted } = newEditor();
 		paste(editor, PI);
-		type(editor, " see [img 1]");
+		type(editor, " see [Image #1]");
 		editor.handleInput(KEY.enter);
-		assert.deepEqual(submitted, [`${PI} see [img 1]`]);
+		assert.deepEqual(submitted, [`${PI} see [Image #1]`]);
 	});
 
 	it("deletes a chip as one unit with backspace, delete, ctrl+w and alt+d", () => {
-		// After the chip: "see [img 1]| now". Before it: "see |[img 1] now".
+		// After the chip: "see [Image #1]| now". Before it: "see |[Image #1] now".
 		for (const [beforeChip, key] of [
 			[false, KEY.backspace],
 			[false, KEY.ctrlW],
@@ -158,7 +167,7 @@ describe("ImageChipEditor", () => {
 			type(editor, " now");
 			for (let i = 0; i < 4; i++) editor.handleInput(KEY.left);
 			if (beforeChip) editor.handleInput(KEY.left);
-			assert.equal(caret(editor), beforeChip ? "see |[img 1] now" : "see [img 1]| now");
+			assert.equal(caret(editor), beforeChip ? "see |[Image #1] now" : "see [Image #1]| now");
 			editor.handleInput(key);
 			assert.equal(caret(editor), "see | now", `key ${JSON.stringify(key)}`);
 		}
@@ -179,17 +188,17 @@ describe("ImageChipEditor", () => {
 		editor.handleInput(KEY.up);
 		editor.handleInput(KEY.home);
 		for (let i = 0; i < 5; i++) editor.handleInput(KEY.right);
-		editor.handleInput(KEY.down); // column 5 is inside "[img 1]" on line 2
-		assert.ok(["x |[img 1]", "x [img 1]|"].includes(caret(editor)), caret(editor));
+		editor.handleInput(KEY.down); // column 5 is inside "[Image #1]" on line 2
+		assert.ok(["x |[Image #1]", "x [Image #1]|"].includes(caret(editor)), caret(editor));
 		editor.handleInput(KEY.end);
 		editor.handleInput(KEY.altLeft);
-		assert.equal(caret(editor), "x |[img 1]");
+		assert.equal(caret(editor), "x |[Image #1]");
 		editor.handleInput(KEY.altRight);
-		assert.equal(caret(editor), "x [img 1]|");
+		assert.equal(caret(editor), "x [Image #1]|");
 		editor.handleInput(KEY.home);
 		editor.handleInput(KEY.jump);
 		editor.handleInput("g"); // jump to the "g" inside the chip
-		assert.equal(caret(editor), "x [img 1]|");
+		assert.equal(caret(editor), "x [Image #1]|");
 	});
 
 	it("a mouse click inside a chip puts the cursor at its edge", () => {
@@ -198,14 +207,14 @@ describe("ImageChipEditor", () => {
 		editor.render(80);
 		const event = { type: "click", button: "left", x: 6, y: 1, screenX: 6, screenY: 1, width: 80, height: 3, shift: false, alt: false, ctrl: false };
 		editor.handleMouse(event as unknown as Parameters<ImageChipEditor["handleMouse"]>[0]);
-		assert.equal(caret(editor), "ab |[img 1] cd");
+		assert.equal(caret(editor), "ab |[Image #1] cd");
 	});
 
 	it("does not split a chip when the line wraps", () => {
 		const { editor } = newEditor();
 		editor.setText(`aaaaaaaaaaaaaaa ${REX} bbb`);
 		const rendered = editor.render(24).map(shown).join("\n");
-		assert.match(rendered, /\[img 1\]/);
+		assert.match(rendered, /\[Image #1\]/);
 	});
 
 	it("several screenshots pasted in a row are sent as separate paths", () => {
@@ -214,7 +223,7 @@ describe("ImageChipEditor", () => {
 		paste(editor, REX);
 		paste(editor, PI);
 		editor.insertTextAtCursor(third); // Pi's Ctrl+V inserts with no space
-		assert.equal(caret(editor), "[img 1] [img 2] [img 3]|");
+		assert.equal(caret(editor), "[Image #1] [Image #2] [Image #3]|");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`${REX} ${PI} ${third}`]);
 	});
@@ -225,7 +234,7 @@ describe("ImageChipEditor", () => {
 		paste(editor, PI);
 		editor.handleInput(KEY.left);
 		editor.handleInput(KEY.backspace); // delete the space between them
-		assert.equal(caret(editor), "[img 1]|[img 2]");
+		assert.equal(caret(editor), "[Image #1]|[Image #2]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`${REX} ${PI}`]);
 	});
@@ -235,12 +244,12 @@ describe("ImageChipEditor", () => {
 		paste(editor, REX);
 		paste(editor, PI);
 		editor.handleInput(KEY.left);
-		assert.equal(caret(editor), "[img 1] |[img 2]");
+		assert.equal(caret(editor), "[Image #1] |[Image #2]");
 		editor.handleInput(KEY.right);
-		assert.equal(caret(editor), "[img 1] [img 2]|");
+		assert.equal(caret(editor), "[Image #1] [Image #2]|");
 		editor.handleInput(KEY.left);
 		editor.handleInput(KEY.del);
-		assert.equal(caret(editor), "[img 1] |");
+		assert.equal(caret(editor), "[Image #1] |");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [REX]);
 	});
@@ -253,13 +262,13 @@ describe("ImageChipEditor", () => {
 		for (let i = 0; i < 4; i++) editor.handleInput(KEY.left);
 		editor.handleInput(KEY.backspace);
 		editor.handleInput(KEY.undo);
-		assert.equal(text(editor), "see [img 1] now");
+		assert.equal(text(editor), "see [Image #1] now");
 	});
 
 	it("collapses text set from outside and keeps getExpandedText real", () => {
 		const { editor } = newEditor();
 		editor.setText(`restore ${REX}`);
-		assert.equal(text(editor), "restore [img 1]");
+		assert.equal(text(editor), "restore [Image #1]");
 		assert.equal(editor.getExpandedText(), `restore ${REX}`);
 	});
 
@@ -267,7 +276,7 @@ describe("ImageChipEditor", () => {
 		const { editor, submitted } = newEditor();
 		editor.addToHistory(`old ${PI}`);
 		editor.handleInput(KEY.up);
-		assert.equal(text(editor), "old [img 1]");
+		assert.equal(text(editor), "old [Image #1]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`old ${PI}`]);
 	});
@@ -281,7 +290,7 @@ describe("ImageChipEditor", () => {
 		paste(editor, PI);
 		editor.handleInput(KEY.enter);
 		editor.handleInput(KEY.up);
-		assert.equal(text(editor), "[img 1]");
+		assert.equal(text(editor), "[Image #1]");
 		editor.handleInput(KEY.up);
 		assert.equal(text(editor), "other");
 		editor.handleInput(KEY.up);
@@ -295,7 +304,7 @@ describe("ImageChipEditor", () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		assert.ok(editor.isShowingAutocomplete(), "autocomplete should be open");
 		paste(editor, ` ${REX}`);
-		assert.equal(text(editor), "/mo [img 1]");
+		assert.equal(text(editor), "/mo [Image #1]");
 		assert.equal(editor.getExpandedText(), `/mo ${REX}`);
 	});
 	it("numbers chips 1, 2, 3 in order, even after deleting some", () => {
@@ -310,10 +319,10 @@ describe("ImageChipEditor", () => {
 		paste(editor, REX);
 		paste(editor, PI);
 		paste(editor, third);
-		assert.equal(text(editor), "[img 1] [img 2] [img 3]");
+		assert.equal(text(editor), "[Image #1] [Image #2] [Image #3]");
 		editor.handleInput(KEY.home);
 		editor.handleInput(KEY.del); // delete the first chip
-		assert.equal(text(editor), " [img 1] [img 2]");
+		assert.equal(text(editor), " [Image #1] [Image #2]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`${PI} ${third}`]);
 	});
@@ -324,10 +333,10 @@ describe("ImageChipEditor", () => {
 		paste(editor, PI);
 		editor.handleInput(KEY.home);
 		editor.handleInput(KEY.del);
-		assert.equal(text(editor), " [img 1]");
+		assert.equal(text(editor), " [Image #1]");
 		assert.equal(editor.getExpandedText(), ` ${PI}`);
 		editor.handleInput(KEY.undo);
-		assert.equal(text(editor), "[img 1] [img 2]");
+		assert.equal(text(editor), "[Image #1] [Image #2]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`${REX} ${PI}`]);
 	});
@@ -342,7 +351,7 @@ describe("ImageChipEditor", () => {
 		type(editor, " ");
 		editor.handleInput("\x19"); // ctrl+y
 		editor.handleInput(KEY.end);
-		assert.equal(text(editor), "a [img 1] [img 2]");
+		assert.equal(text(editor), "a [Image #1] [Image #2]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`a ${PI} ${REX}`]);
 	});
@@ -353,9 +362,9 @@ describe("ImageChipEditor", () => {
 		paste(editor, REX);
 		editor.handleInput(KEY.up); // to the start of the line
 		editor.handleInput(KEY.up); // into history
-		assert.equal(text(editor), "old [img 1]");
+		assert.equal(text(editor), "old [Image #1]");
 		editor.handleInput(KEY.down);
-		assert.equal(text(editor), "[img 1]");
+		assert.equal(text(editor), "[Image #1]");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [REX]);
 	});

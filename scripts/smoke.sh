@@ -63,57 +63,57 @@ sleep 1
 
 # Editing
 send 'look at '; paste "$T/rex-clipboard-ONE.png"
-check "paste becomes a chip" "$(editor)" "look at [img 1]"
+check "paste becomes a chip" "$(editor)" "look at [Image #1]"
 key $'\x7f'; check "backspace deletes the whole chip" "$(editor)" "look at"
-key $'\x1f'; check "undo brings it back" "$(editor)" "look at [img 1]"
+key $'\x1f'; check "undo brings it back" "$(editor)" "look at [Image #1]"
 key $'\x17'; check "ctrl+w deletes the whole chip" "$(editor)" "look at"
 key $'\x1f'
-key $'\e[D'; send 'X'; check "left jumps over the chip" "$(editor)" "look at X[img 1]"
+key $'\e[D'; send 'X'; check "left jumps over the chip" "$(editor)" "look at X[Image #1]"
 key $'\e[3~'; check "delete removes the whole chip" "$(editor)" "look at X"
 clear_editor
 send 'a '; paste "$T/rex-clipboard-ONE.png"; send ' b'
-press alt+b; press alt+b; send 'Y'; check "alt+b stops at the chip edge" "$(editor)" "a Y[img 1] b"
+press alt+b; press alt+b; send 'Y'; check "alt+b stops at the chip edge" "$(editor)" "a Y[Image #1] b"
 press alt+d; check "alt+d deletes the whole chip" "$(editor)" "a Y b"
 clear_editor
 send 'topics:'; paste "$T/rex-clipboard-ONE.png"
-check "paste right after a colon becomes a chip" "$(editor)" "topics:[img 1]"
+check "paste right after a colon becomes a chip" "$(editor)" "topics:[Image #1]"
 clear_editor
 
 # Several chips
 paste "$T/rex-clipboard-ONE.png"; paste "$T/pi-clipboard-TWO.png"
-check "two pastes in a row are two chips" "$(editor)" "[img 1] [img 2]"
-key $'\e[D'; key $'\e[3~'; check "delete between chips removes only the second" "$(editor)" "[img 1]"
+check "two pastes in a row are two chips" "$(editor)" "[Image #1] [Image #2]"
+key $'\e[D'; key $'\e[3~'; check "delete between chips removes only the second" "$(editor)" "[Image #1]"
 clear_editor
 paste "$T/rex-clipboard-A.png"; paste "$T/rex-clipboard-B.png"
 key $'\x7f'; key $'\x7f'; key $'\x7f'
 paste "$T/rex-clipboard-C.png"; paste "$T/rex-clipboard-D.png"; paste "$T/rex-clipboard-E.png"
-check "after deleting chips, new ones start at 1" "$(editor)" "[img 1] [img 2] [img 3]"
-key $'\x01'; key $'\e[3~'; check "deleting the first chip renumbers the rest" "$(editor)" " [img 1] [img 2]"
-key $'\x1f'; check "undo restores the numbering" "$(editor)" "[img 1] [img 2] [img 3]"
+check "after deleting chips, new ones start at 1" "$(editor)" "[Image #1] [Image #2] [Image #3]"
+key $'\x01'; key $'\e[3~'; check "deleting the first chip renumbers the rest" "$(editor)" " [Image #1] [Image #2]"
+key $'\x1f'; check "undo restores the numbering" "$(editor)" "[Image #1] [Image #2] [Image #3]"
 key $'\x05'; send ' '; key $'\x01'; send '!echo UNDO '; enter
 contains "undo kept the right paths" "$(flat)" "UNDO $T/rex-clipboard-C.png $T/rex-clipboard-D.png $T/rex-clipboard-E.png"
 
 # Sending
-send '!echo BASH '; paste "$T/rex-clipboard-ONE.png"; send ' typed [img 1]'
-check "bash command shows a chip" "$(editor)" "!echo BASH [img 1] typed [img 1]"
+send '!echo BASH '; paste "$T/rex-clipboard-ONE.png"; send ' typed [Image #1]'
+check "bash command shows a chip" "$(editor)" "!echo BASH [Image #1] typed [Image #1]"
 enter
-contains "bash gets the real path, typed [img 1] stays" "$(flat)" "BASH $T/rex-clipboard-ONE.png typed [img 1]"
+contains "bash gets the real path, typed [Image #1] stays" "$(flat)" "BASH $T/rex-clipboard-ONE.png typed [Image #1]"
 send '!echo NEXT '; paste "$T/pi-clipboard-TWO.png"
-check "the next message starts at [img 1]" "$(editor)" "!echo NEXT [img 1]"
+check "the next message starts at [Image #1]" "$(editor)" "!echo NEXT [Image #1]"
 enter
 contains "the next message gets its own path" "$(flat)" "NEXT $T/pi-clipboard-TWO.png"
 send '!echo THREE '; paste "$T/rex-clipboard-A.png"; paste "$T/rex-clipboard-B.png"; paste "$T/rex-clipboard-C.png"
-check "three pastes show three chips" "$(editor)" "!echo THREE [img 1] [img 2] [img 3]"
+check "three pastes show three chips" "$(editor)" "!echo THREE [Image #1] [Image #2] [Image #3]"
 enter
 contains "three pastes send three separate paths" "$(flat)" "THREE $T/rex-clipboard-A.png $T/rex-clipboard-B.png $T/rex-clipboard-C.png"
 
 # History and kill ring
-key $'\e[A'; check "history recall shows chips" "$(editor)" "!echo THREE [img 1] [img 2] [img 3]"
+key $'\e[A'; check "history recall shows chips" "$(editor)" "!echo THREE [Image #1] [Image #2] [Image #3]"
 key $'\x05'; send ' AGAIN'; enter
 contains "recalled command sends real paths" "$(flat)" "$T/rex-clipboard-C.png AGAIN"
 send '!echo YANK '; paste "$T/rex-clipboard-F.png"; key $'\x17'
 paste "$T/rex-clipboard-G.png"; send ' '; key $'\x19'; key $'\x05'
-check "ctrl+w then ctrl+y gives the chip back" "$(editor)" "!echo YANK [img 1] [img 2]"
+check "ctrl+w then ctrl+y gives the chip back" "$(editor)" "!echo YANK [Image #1] [Image #2]"
 enter
 contains "the yanked chip keeps its own path" "$(flat)" "YANK $T/rex-clipboard-G.png $T/rex-clipboard-F.png"
 
@@ -128,7 +128,7 @@ if ((AGENT)); then
 	send 'Reply with only the exact file path from this message, no other words: '; paste "$T/rex-clipboard-AGENT.png"
 	enter 30
 	reply=$(screen | python3 -c 'import sys; t = sys.stdin.read(); print(t[t.rfind("no other words"):])')
-	contains "transcript shows the chip, not the path" "$reply" "no other words: [img 1]"
+	contains "transcript shows the chip, not the path" "$reply" "no other words: [Image #1]"
 	contains "the agent got the real path" "$reply" "rex-clipboard-AGENT.png"
 fi
 

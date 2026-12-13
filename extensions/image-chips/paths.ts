@@ -9,15 +9,15 @@ const PATH = String.raw`(?<![\w/~-])\/(?:[^/\s"'\x60)]+\/)*(?:rex-clipboard|pi-c
 const CLIPBOARD_IMAGE = new RegExp(PATH, "gi");
 
 /**
- * An editor chip is `[img N]` with a no-break space, so it looks like `[img 1]` but `[img 1]`
+ * An editor chip is `[Image #N]` with a no-break space, so it looks like `[Image #1]` but `[Image #1]`
  * typed or copied from the transcript (a normal space) can never be mistaken for one.
  */
-const CHIP_START = "[img ";
-const CHIP = /\[img (\d+)\]/g;
+const CHIP_START = "[Image #";
+const CHIP = /\[Image #(\d+)\]/g;
 const chipText = (n: number): string => `${CHIP_START}${n}]`;
 
 /** An existing chip or a new clipboard path, found in one left-to-right scan. */
-const TOKEN = new RegExp(String.raw`\[img (\d+)\]|${PATH}`, "gi");
+const TOKEN = new RegExp(String.raw`\[Image #(\d+)\]|${PATH}`, "gi");
 
 /**
  * Chip number to path for one draft. It lives in the editor's own state, so undo and the
@@ -103,11 +103,17 @@ export function chipSpans(line: string, table: ChipTable): Span[] {
 	return spans;
 }
 
+/** Run `style` on every chip in a rendered `line` that `table` knows. Chips the cursor sits on are left as drawn. */
+export function styleChips(line: string, table: ChipTable, style: (chip: string) => string): string {
+	if (!line.includes(CHIP_START)) return line;
+	return line.replace(CHIP, (chip, number: string) => (table[number] === undefined ? chip : style(chip)));
+}
+
 /**
  * Merge the segments inside a chip into one segment, so the editor moves over, deletes,
  * and wraps a chip as one unit. Pi does the same for its own `[paste #N]` markers.
  *
- * Pi's word moves treat any segment containing a space as whitespace, and `[img 1]` has one.
+ * Pi's word moves treat any segment containing a space as whitespace, and `[Image #1]` has one.
  * So in word mode a chip is reported as a single word of the same length. Word moves only
  * read a segment's length and kind, never its text.
  */
@@ -152,7 +158,7 @@ export function mergeChipSegments(
 export function hideClipboardPaths(markdown: string): string {
 	if (!hasClipboardPath(markdown)) return markdown;
 	let n = 0;
-	return markdown.replace(CLIPBOARD_IMAGE, () => `[img ${++n}]`);
+	return markdown.replace(CLIPBOARD_IMAGE, () => `[Image #${++n}]`);
 }
 
 export function offsetOf(lines: readonly string[], line: number, col: number): number {

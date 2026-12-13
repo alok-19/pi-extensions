@@ -14,10 +14,10 @@ After a change here, run the checks under Develop, bump `version` in `package.js
 
 | Name | What it does |
 | --- | --- |
-| image-chips | A pasted `rex-clipboard` or `pi-clipboard` screenshot shows as `[img 1]`. The chip moves and deletes as one unit. Sending, `!bash`, `/commands`, history and the external editor all get the real path. |
+| image-chips | A pasted `rex-clipboard` or `pi-clipboard` screenshot shows as a cyan `[Image #1]`. The chip moves and deletes as one unit. Sending, `!bash`, `/commands`, history and the external editor all get the real path. |
 | notify | macOS banner and sound when a run finishes or fails, or when Pi waits on a dialog or question tool. Silent while you are looking at that Pi's Rex pane. |
 
-Chips are numbered from 1 in each message, the same as in the transcript. A chip uses a no-break space, so `[img 1]` you type or copy from the transcript stays plain text.
+Chips are numbered from 1 in each message, the same as in the transcript. A chip uses a no-break space, so `[Image #1]` you type or copy from the transcript stays plain text.
 
 image-chips replaces Pi's editor, so it warns if another extension had already replaced it. It reaches into private parts of Pi's editor; if a Pi update removes them, it turns itself off with a warning and Pi's normal editor is used. CI also runs the tests against the latest Pi every week.
 

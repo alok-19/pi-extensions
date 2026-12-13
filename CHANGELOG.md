@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 - 2026-12-13
+
+- image-chips: chips read `[Image #1]` instead of `[img 1]` and are drawn in cyan in the editor. The transcript shows the same label, uncolored. Typed `[Image #1]` with a normal space stays plain text.
+
 ## 0.4.0 - 2026-12-12
 
 - notify: new extension. macOS banner and sound when a run finishes or fails, or Pi waits on a dialog or question tool. Silent while you look at that Pi's Rex pane, for aborted runs, and outside interactive sessions. `/notify` shows status, mutes, and sends test banners. Optional config at `~/.pi/agent/pi-notify.json` for sounds and quiet hours.

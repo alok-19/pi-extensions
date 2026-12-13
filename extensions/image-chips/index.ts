@@ -1,5 +1,5 @@
 /**
- * Show pasted Rex and Pi clipboard screenshots as [img 1] in the editor.
+ * Show pasted Rex and Pi clipboard screenshots as [Image #1] in the editor.
  * The real path is restored when the message is sent, so the agent can still open the file.
  * The transcript hides the same temp paths. Other image paths are left alone.
  */
