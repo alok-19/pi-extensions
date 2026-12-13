@@ -1,8 +1,11 @@
 /**
  * Clipboard screenshots Rex and Pi drop into the prompt. Other image paths stay as typed.
- * A path may follow `]` because pastes land right after a chip.
+ *
+ * Pi only puts a space before a pasted path after a word character, so a path often lands right
+ * after punctuation (`topics:/var/...`, `]` of a chip, `=`, `,`). Only characters that would make
+ * the `/` part of something longer (a word, URL, `~/` or another path) rule a match out.
  */
-const PATH = String.raw`(?<=^|[\s"'\x60(\]])\/(?:[^/\s"'\x60)]+\/)*(?:rex-clipboard|pi-clipboard)-[^/\s"'\x60)]+\.(?:png|jpe?g|gif|webp|bmp)`;
+const PATH = String.raw`(?<![\w/~-])\/(?:[^/\s"'\x60)]+\/)*(?:rex-clipboard|pi-clipboard)-[^/\s"'\x60)]+\.(?:png|jpe?g|gif|webp|bmp)`;
 const CLIPBOARD_IMAGE = new RegExp(PATH, "gi");
 
 /**

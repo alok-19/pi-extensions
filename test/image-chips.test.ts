@@ -85,7 +85,7 @@ describe("chip text", () => {
 	});
 
 	it("leaves other image paths alone", () => {
-		const input = "/tmp/screenshot.png and ~/rex-clipboard-x.png";
+		const input = `/tmp/screenshot.png and ~/rex-clipboard-x.png and https://host/rex-clipboard-x.png and file://${REX} and docs${REX}`;
 		assert.equal(normalize(input, 0, {}).text, input);
 	});
 
@@ -102,6 +102,18 @@ describe("ImageChipEditor", () => {
 		assert.equal(caret(editor), "look [img 1]|");
 		editor.handleInput(KEY.enter);
 		assert.deepEqual(submitted, [`look ${REX}`]);
+	});
+
+	it("chips a path pasted right after punctuation, where Pi adds no space", () => {
+		for (const mark of [":", ",", "=", ";", "!", "?", ">", "[", "{", "."]) {
+			const { editor, submitted } = newEditor();
+			type(editor, `topics${mark}`);
+			paste(editor, REX);
+			assert.equal(caret(editor), `topics${mark}[img 1]|`, mark);
+			editor.handleInput(KEY.enter);
+			assert.deepEqual(submitted, [`topics${mark}${REX}`], mark);
+			assert.equal(hideClipboardPaths(submitted[0] ?? ""), `topics${mark}[img 1]`, mark);
+		}
 	});
 
 	it("submits the real path for bash and slash commands", () => {

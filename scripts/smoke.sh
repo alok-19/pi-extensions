@@ -72,6 +72,9 @@ send 'a '; paste "$T/rex-clipboard-ONE.png"; send ' b'
 press alt+b; press alt+b; send 'Y'; check "alt+b stops at the chip edge" "$(editor)" "a Y[img 1] b"
 press alt+d; check "alt+d deletes the whole chip" "$(editor)" "a Y b"
 clear_editor
+send 'topics:'; paste "$T/rex-clipboard-ONE.png"
+check "paste right after a colon becomes a chip" "$(editor)" "topics:[img 1]"
+clear_editor
 
 # Several chips
 paste "$T/rex-clipboard-ONE.png"; paste "$T/pi-clipboard-TWO.png"
