@@ -55,7 +55,10 @@ for _ in $(seq 60); do
 	sleep 0.5
 done
 screen | grep -q "image-chips" || { echo "smoke: Pi did not start with image-chips"; screen | tail -20; exit 1; }
-contains "notify loads" "$(flat)" "image-chips, notify"
+# Pi lists a local folder as `image-chips, notify` and an installed package as
+# `alok-19/pi-extensions:image-chips, alok-19/pi-extensions:notify`.
+listed='image-chips, ([^ ]+:)?notify'
+if [[ "$(flat)" =~ $listed ]]; then check "notify loads" yes yes; else check "notify loads" "not listed next to image-chips" "listed"; fi
 sleep 1
 
 # Editing
